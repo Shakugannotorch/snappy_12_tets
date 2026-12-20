@@ -1,0 +1,35 @@
+[build-system]
+requires = [
+    "setuptools>=77.0.3", 
+]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "snappy_12_tets"
+description = "Database of cusped hyperbolic manifolds triangulizable by <= 12 tetrahedra"
+authors = [
+    {name = "Shana Yunsheng Li", email = "yl202@illinois.edu"}
+]
+readme = "README.rst"
+license = {text = "GPLv2+"}
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: GNU General Public License v2 or later (GPLv2+)",
+    "Operating System :: OS Independent",
+    "Programming Language :: C",
+    "Programming Language :: Cython",
+    "Programming Language :: Python",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+dynamic = ["version"]
+dependencies = [
+    "snappy_manifolds>=1.4", "snappy_11_tets>=2.00"
+]
+
+[project.urls]
+Homepage = "https://github.com/Shakugannotorch/snappy_12_tets"
+Repository = "https://github.com/Shakugannotorch/snappy_12_tets.git"
+
+[tool.setuptools.dynamic]
+version = {attr = "snappy_12_tets.__version__"}
