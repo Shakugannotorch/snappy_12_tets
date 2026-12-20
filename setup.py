@@ -1,0 +1,189 @@
+import re, sys, subprocess, os, shutil, glob
+import requests
+from setuptools import setup, Command
+from setuptools.command.build_py import build_py
+
+# Get version number from module
+version = re.search(
+    "__version__ = '(.*)'", open("python_src/__init__.py").read()
+).group(1)
+
+sqlite_files = ["12_tet.sqlite"]
+
+pattern = (
+    "version https://git-lfs.github.com/spec/v1\n"
+    "oid sha256:([a-z0-9]+)\n"
+    "size ([0-9]+)"
+)
+
+url = "https://github.com/Shakugannotorch/snappy_12_tets/releases/download/"
+url += f"v{version}/12_tet.sqlite"
+
+
+def download_as_file(url, path):
+    """
+    Based on https://stackoverflow.com/questions/16694907/
+    """
+    with requests.get(url, stream=True) as response:
+        with open(path, "wb") as file:
+            shutil.copyfileobj(response.raw, file)
+
+
+def fetch_if_needed(path):
+    if os.path.getsize(path) < 1000:
+        with open(path) as file:
+            match = re.match(pattern, file.read())
+            if match:
+                oid, length = match.groups()
+                length = int(length)
+                os.rename(path, path + ".orig")
+                print(
+                    f"Fetching data file {os.path.basename(path)}...",
+                    end="",
+                    flush=True,
+                )
+                download_as_file(url, path)
+                if int(length) != os.path.getsize(path):
+                    raise ConnectionError("Download was wrong size.")
+                size = length / (1024**2)
+                print(f" Successfully retrieved {size:.1f}M")
+
+
+def check_call(args):
+    try:
+        subprocess.check_call(args)
+    except subprocess.CalledProcessError:
+        executable = args[0]
+        command = [a for a in args if not a.startswith("-")][-1]
+        raise RuntimeError(command + " failed for " + executable)
+
+
+class Clean(Command):
+    """
+    Removes the usual build/dist/egg-info directories as well as the
+    sqlite database files.
+    """
+
+    user_options = []
+
+    def initialize_options(self):
+        pass
+
+    def finalize_options(self):
+        pass
+
+    def run(self):
+        for dir in ["build", "dist"] + glob.glob("*.egg-info"):
+            if os.path.exists(dir):
+                shutil.rmtree(dir)
+
+
+class BuildPy(build_py):
+    """
+    Rebuilds the sqlite database files if needed.
+    """
+
+    def initialize_options(self):
+        build_py.initialize_options(self)
+        os.chdir("manifold_src")
+        csv_source_files = glob.glob(os.path.join("original_manifold_sources", "*.csv"))
+        # When there are no csv files, we are in an sdist tarball
+        if len(csv_source_files) != 0:
+            if self.force:
+                for file in glob.glob("*.sqlite"):
+                    os.remove(file)
+            print("Rebuilding stale sqlite databases from csv sources if necessary...")
+            check_call([sys.executable, "make_sqlite_db.py"])
+        else:
+            fetch_if_needed("12_tet.sqlite")
+        os.chdir("..")
+
+
+class Release(Command):
+    user_options = [("install", "i", "install the release into each Python")]
+
+    def initialize_options(self):
+        self.install = False
+
+    def finalize_options(self):
+        pass
+
+    def run(self):
+        pythons = os.environ.get("RELEASE_PYTHONS", sys.executable).split(",")
+        check_call([pythons[0], "setup.py", "clean"])
+        check_call([pythons[0], "setup.py", "bdist_wheel", "--universal"])
+        check_call([pythons[0], "setup.py", "sdist"])
+        if self.install:
+            for python in pythons:
+                check_call([python, "setup.py", "pip_install", "--no-build-wheel"])
+
+
+class PipInstall(Command):
+    user_options = [("no-build-wheel", "n", "assume wheel has already been built")]
+
+    def initialize_options(self):
+        self.no_build_wheel = False
+
+    def finalize_options(self):
+        pass
+
+    def run(self):
+        python = sys.executable
+        check_call([python, "setup.py", "build"])
+        if not self.no_build_wheel:
+            check_call([python, "setup.py", "bdist_wheel", "--universal"])
+        egginfo = "snappy_12_tets.egg-info"
+        if os.path.exists(egginfo):
+            shutil.rmtree(egginfo)
+        wheels = glob.glob("dist" + os.sep + "*.whl")
+        new_wheel = max(wheels, key=os.path.getmtime)
+        check_call(
+            [
+                python,
+                "-m",
+                "pip",
+                "install",
+                "--upgrade",
+                "--upgrade-strategy",
+                "only-if-needed",
+                new_wheel,
+            ]
+        )
+
+
+class Test(Command):
+    user_options = []
+
+    def initialize_options(self):
+        pass
+
+    def finalize_options(self):
+        pass
+
+    def run(self):
+        build_lib_dir = os.path.join("build", "lib")
+        sys.path.insert(0, build_lib_dir)
+        from snappy_12_tets.test import run_tests
+
+        sys.exit(run_tests())
+
+setup(
+    name="snappy_12_tets",
+    version=version,
+    packages=["snappy_12_tets", "snappy_12_tets/sqlite_files"],
+    package_dir={
+        "snappy_12_tets": "python_src",
+        "snappy_12_tets/sqlite_files": "manifold_src",
+    },
+    package_data={"snappy_12_tets/sqlite_files": sqlite_files},
+    install_requires=["snappy_manifolds>=1.4", "snappy_11_tets>=2.00"],
+    ext_modules=[],
+    zip_safe=False,
+    cmdclass={
+        "release": Release,
+        "build_py": BuildPy,
+        "clean": Clean,
+        "pip_install": PipInstall,
+        "test": Test,
+    },
+)
