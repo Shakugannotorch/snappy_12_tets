@@ -86,7 +86,7 @@ class BuildPy(build_py):
     def initialize_options(self):
         build_py.initialize_options(self)
         os.chdir("manifold_src")
-        csv_source_files = glob.glob(os.path.join("original_manifold_sources", "*.csv"))
+        csv_source_files = glob.glob(os.path.join("original_manifold_sources", "*.csv*"))
         # When there are no csv files, we are in an sdist tarball
         if len(csv_source_files) != 0:
             if self.force:
